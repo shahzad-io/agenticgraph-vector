@@ -37,6 +37,7 @@ it('does not merge a default store into a published store of the same name with 
 });
 
 it('serves the qdrant store from a published config that has no qdrant entry, once its env values are set', function () {
+    $url = getenv('VECTOR_QDRANT_URL');
     putenv('VECTOR_QDRANT_URL='.QdrantTestHelper::url());
 
     try {
@@ -45,7 +46,7 @@ it('serves the qdrant store from a published config that has no qdrant entry, on
         $this->app->forgetInstance(VectorManager::class);
         Vector::clearResolvedInstances();
     } finally {
-        putenv('VECTOR_QDRANT_URL');
+        putenv($url === false ? 'VECTOR_QDRANT_URL' : "VECTOR_QDRANT_URL={$url}");
     }
 
     expect(config('vector.stores.qdrant.url'))->toBe(QdrantTestHelper::url())
