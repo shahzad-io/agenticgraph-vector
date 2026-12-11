@@ -50,12 +50,12 @@ return [
             'table_prefix' => env('VECTOR_PGVECTOR_TABLE_PREFIX', ''),
             // 'registry_table' => 'vector_collection_registry', // default: {table_prefix}vector_collection_registry
             'install_extension' => (bool) env('VECTOR_PGVECTOR_INSTALL_EXTENSION', true),
-            // Check once per process that the vector extension exists. false skips the check.
+            // Verify or install the vector extension on first use. Searches still read its version.
             'verify_extension' => (bool) env('VECTOR_PGVECTOR_VERIFY_EXTENSION', true),
             'ivfflat_lists' => 100,
-            // Searches with a filter keep scanning the HNSW index until they have take() hits (pgvector 0.8+):
-            // off, relaxed_order or strict_order. Searches without a filter do not use it.
-            'iterative_scan' => env('VECTOR_PGVECTOR_ITERATIVE_SCAN', 'relaxed_order'),
+            // HNSW scan mode (pgvector 0.8+): off, relaxed_order or strict_order.
+            // When unset, filtered searches use relaxed_order and unfiltered searches use off.
+            'iterative_scan' => env('VECTOR_PGVECTOR_ITERATIVE_SCAN'),
             // An unfiltered, non-exact search on a collection with an index uses the index (SET LOCAL enable_seqscan = off).
             // Without it the planner picks an exact scan on small collections, whose vectors it costs too low.
             'prefer_index' => (bool) env('VECTOR_PGVECTOR_PREFER_INDEX', true),

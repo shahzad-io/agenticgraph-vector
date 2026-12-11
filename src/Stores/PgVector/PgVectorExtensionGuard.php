@@ -10,6 +10,8 @@ use Throwable;
 
 final class PgVectorExtensionGuard
 {
+    private ?string $version = null;
+
     public function __construct(
         private readonly Connection $connection,
         private readonly bool $attemptInstall = true,
@@ -18,9 +20,24 @@ final class PgVectorExtensionGuard
     /** @phpstan-impure */
     public function isInstalled(): bool
     {
-        return (bool) $this->connection->scalar(
-            "SELECT COUNT(*) FROM pg_extension WHERE extname = 'vector'",
+        return $this->version() !== null;
+    }
+
+    public function supportsIterativeScan(): bool
+    {
+        $version = $this->version();
+
+        return $version !== null && version_compare($version, '0.8.0', '>=');
+    }
+
+    private function version(): ?string
+    {
+        /** @var string|null $version */
+        $version = $this->version ??= $this->connection->scalar(
+            "SELECT extversion FROM pg_extension WHERE extname = 'vector'",
         );
+
+        return $version;
     }
 
     public function ensureAvailable(): void

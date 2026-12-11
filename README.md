@@ -109,6 +109,12 @@ $store->createCollection(new CollectionDefinition('articles', keyword: $keyword)
 
 On a large table, a filter that keeps about 1% of the rows has no fast path in pgvector: exact scoring grows with the matches, and the vector index drops most of the rows it visits.
 
+### Upgrading to pgvector 1.0
+
+pgvector 1.0 enables iterative HNSW scans by default. The package sets its own scan mode on pgvector 0.8 and later. Filtered searches default to `relaxed_order` and unfiltered searches default to `off`. Set `options(['hnsw.iterative_scan' => 'strict_order'])` to enable iteration for an unfiltered query, or set `VECTOR_PGVECTOR_ITERATIVE_SCAN=strict_order` for the store. Query options override the store setting. If your published config has the previous `relaxed_order` fallback, remove that fallback to use the defaults for filtered and unfiltered searches.
+
+Use `take()` to limit returned hits. `hnsw.ef_search` sizes the initial HNSW candidate list. An iterative scan can fetch more candidates to fill the requested limit.
+
 ## Qdrant
 
 ```env

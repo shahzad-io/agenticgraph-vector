@@ -154,8 +154,9 @@ it('takes the exact path for a small count and the vector index for a large one,
             'hnsw.iterative_scan' => 'relaxed_order', 'hnsw.ef_search' => '160',
         ]);
 
-    $own = filteredPlan(fn () => $store->collection($this->collection)->usingVector($query)->whereNotIn('tenant', ['t0'])->options(['hnsw.ef_search' => 77])->take(10)->get());
-    expect($own['settings']['hnsw.ef_search'])->toBe('77');
+    $own = filteredPlan(fn () => $store->collection($this->collection)->usingVector($query)->whereNotIn('tenant', ['t0'])->options(['hnsw.ef_search' => 77, 'hnsw.iterative_scan' => 'off'])->take(10)->get());
+    expect($own['settings']['hnsw.ef_search'])->toBe('77')
+        ->and($own['settings']['hnsw.iterative_scan'])->toBe('off');
 
     $hits = $store->collection($this->collection)->usingVector($query)->where('rank', '>=', 10)->take(50)->get();
     $scores = array_map(static fn ($hit): float => $hit->score, $hits->hits);

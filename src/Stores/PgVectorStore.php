@@ -138,7 +138,10 @@ final class PgVectorStore implements IndexStoreContract, MigrationStoreContract,
             $filtered = $query->filter !== null && $query->filter->conditions !== [];
             $options = PgVectorSearchOptions::forSearch($this->config, $query->options, $filtered);
             $plan = $filtered && $query->keywords === null ? $this->filterPlan($query, $collection, $options) : 'planner';
-            $settings = [...PgVectorSearchOptions::settings($options), ...PgVectorSearchOptions::filterPlanSettings($plan, $options)];
+            $settings = [
+                ...PgVectorSearchOptions::settings($options, $this->extensionGuard->supportsIterativeScan()),
+                ...PgVectorSearchOptions::filterPlanSettings($plan, $options),
+            ];
 
             // A small collection keeps its vectors in TOAST, which the planner does not cost, so it picks an exact
             // scan over the index. An unfiltered search asks for the index (in a hybrid search, for its dense list);

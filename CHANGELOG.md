@@ -2,6 +2,19 @@
 
 All notable changes to `agenticgraph/vector` will be documented in this file.
 
+## 0.2.2 - 2026-12-11
+
+### Fixed
+
+- Apply the same HNSW scan defaults on pgvector 0.8 and 1.0. Honor the caller's or store's scan mode, including `off` on the filtered index path.
+
+### Changed
+
+- Test against pgvector 0.8.3 and 1.0.0 and log the installed extension version.
+- Refresh locked dependencies to resolve Composer audit advisories.
+- Document core 0.5.x and 0.6.x compatibility and refresh the Boost skill's docs reference.
+- Restore the Qdrant URL after tests that change it.
+
 ## 0.2.1 - 2026-11-27
 
 ### Changed

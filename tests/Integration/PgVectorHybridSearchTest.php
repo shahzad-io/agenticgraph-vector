@@ -114,6 +114,7 @@ it('keeps scanning HNSW with a selective filter until it has take() hits, unless
     // Force the HNSW index (a table this small would otherwise be scanned exactly).
     $search = fn (array $options) => DB::connection('pgvector')->transaction(function () use ($vector, $options) {
         DB::connection('pgvector')->statement('SET LOCAL enable_seqscan = off');
+        DB::connection('pgvector')->statement('SET LOCAL hnsw.iterative_scan = strict_order');
 
         return Vector::store('pgvector')->collection($this->collection)->where('brand', 'b3')->usingVector($vector(7))->options($options)->take(10)->get();
     });
@@ -184,6 +185,7 @@ it('raises hnsw.ef_search so an unfiltered HNSW search returns more than 40 hits
         ->and($search(fn ($b) => $dense($b)->rerank(using: 'null', candidates: 80, query: 'q')->take(5))->count())->toBe(5)
         ->and(Event::dispatched(VectorRerankCompleted::class)[0][0]->documentCount)->toBe(80)
         ->and($search(fn ($b) => $dense($b)->options(['hnsw.ef_search' => 20])->take(100))->count())->toBe(20)
+        ->and($search(fn ($b) => $dense($b)->options(['hnsw.ef_search' => 20, 'hnsw.iterative_scan' => 'strict_order'])->take(100))->count())->toBe(100)
         // Hybrid: the vector list holds depth (80) candidates; no keyword matches, so the fused list is that list.
         ->and($search(fn ($b) => $dense($b)->keywords('zzzz')->hybrid(depth: 80)->take(80))->count())->toBe(80);
 });

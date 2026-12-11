@@ -195,14 +195,12 @@ it('skips the extension check when verify_extension is false', function () {
 it('throws a friendly typed exception when the pgvector extension is missing', function () {
     $connection = Mockery::mock(Connection::class);
     $connection->shouldReceive('scalar')
-        ->with("SELECT COUNT(*) FROM pg_extension WHERE extname = 'vector'")
-        ->andReturn(0);
+        ->twice()
+        ->with("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+        ->andReturn(null);
     $connection->shouldReceive('statement')
         ->with('CREATE EXTENSION IF NOT EXISTS vector')
         ->andThrow(new RuntimeException('permission denied'));
-    $connection->shouldReceive('scalar')
-        ->with("SELECT COUNT(*) FROM pg_extension WHERE extname = 'vector'")
-        ->andReturn(0);
 
     $guard = new PgVectorExtensionGuard($connection, attemptInstall: true);
 

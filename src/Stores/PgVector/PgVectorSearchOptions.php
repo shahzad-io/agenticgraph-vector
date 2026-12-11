@@ -14,7 +14,7 @@ use Illuminate\Database\Connection;
  * Supported keys:
  * - hnsw.ef_search (int): HNSW recall/latency tradeoff
  * - hnsw.iterative_scan (off, relaxed_order, strict_order): pgvector 0.8+; a filtered search keeps scanning until it
- *   has topK hits. Default from the store config `iterative_scan` (relaxed_order) for searches with a filter.
+ *   has topK hits. Defaults to relaxed_order with a filter and off without one.
  * - hnsw.max_scan_tuples (int): the most rows an iterative scan visits (store config `max_scan_tuples`, 20000)
  * - ivfflat.probes (int): IVFFlat recall/latency tradeoff
  * - exact (bool): true scores every row (index scans off for this transaction), with the index left in place. HNSW
@@ -41,7 +41,7 @@ final class PgVectorSearchOptions
     public const FILTER_INDEX_EF_SEARCH = 160;
 
     /**
-     * The options of one search: the store config's iterative scan for a filtered search, then the query's own.
+     * The query's scan mode overrides the store setting or the default for this query.
      *
      * @param  array<string, mixed>  $config  the store config
      * @param  array<string, mixed>  $options
@@ -49,12 +49,11 @@ final class PgVectorSearchOptions
      */
     public static function forSearch(array $config, array $options, bool $filtered): array
     {
-        $defaults = $filtered ? [
-            self::HNSW_ITERATIVE_SCAN => $config['iterative_scan'] ?? 'relaxed_order',
-            self::HNSW_MAX_SCAN_TUPLES => $config['max_scan_tuples'] ?? 20000,
-        ] : [];
-
-        return [...$defaults, ...$options];
+        return [
+            self::HNSW_ITERATIVE_SCAN => $config['iterative_scan'] ?? ($filtered ? 'relaxed_order' : 'off'),
+            ...($filtered ? [self::HNSW_MAX_SCAN_TUPLES => $config['max_scan_tuples'] ?? 20000] : []),
+            ...$options,
+        ];
     }
 
     /**
@@ -62,8 +61,9 @@ final class PgVectorSearchOptions
      * hnsw.ef_search raise. A prepared statement costs three round trips (prepare, execute, deallocate), so each
      * setting sent on its own cost three. The values are validated or cast here, never taken from the caller as text.
      *
-     * An HNSW scan returns at most `hnsw.ef_search` rows (pgvector's default 40), so a search that needs more (a
-     * large take(), a reranker's candidates, a hybrid list depth) raises it to $rows for this transaction. The raise
+     * With iteration off, HNSW returns at most `hnsw.ef_search` rows (pgvector's default 40). With iteration on,
+     * it can fetch more candidates. A large take(), reranker candidate count, or hybrid depth raises the initial
+     * width to $rows for this transaction. The raise
      * never lowers a higher setting (the batch's own included), and leaves a caller's own `hnsw.ef_search` option alone.
      * $width is the least width of this search (the store's ef_search on an unfiltered HNSW search), raised the same way.
      *
@@ -91,7 +91,7 @@ final class PgVectorSearchOptions
      * @param  array<string, mixed>  $options
      * @return array<string, string|int>
      */
-    public static function settings(array $options): array
+    public static function settings(array $options, bool $supportsIterativeScan): array
     {
         $settings = [];
 
@@ -103,17 +103,16 @@ final class PgVectorSearchOptions
             $settings['hnsw.ef_search'] = self::positiveInt($options[self::HNSW_EF_SEARCH]);
         }
 
-        // off is pgvector's default, so it is not set (pgvector before 0.8 has no such setting).
         $iterative = $options[self::HNSW_ITERATIVE_SCAN] ?? 'off';
 
         if (! in_array($iterative, self::ITERATIVE_SCAN_MODES, true)) {
             throw new VectorQueryException('hnsw.iterative_scan must be one of '.implode(', ', self::ITERATIVE_SCAN_MODES).'.');
         }
 
-        if ($iterative !== 'off') {
+        if ($supportsIterativeScan) {
             $settings['hnsw.iterative_scan'] = $iterative;
 
-            if (array_key_exists(self::HNSW_MAX_SCAN_TUPLES, $options)) {
+            if ($iterative !== 'off' && array_key_exists(self::HNSW_MAX_SCAN_TUPLES, $options)) {
                 $settings['hnsw.max_scan_tuples'] = self::positiveInt($options[self::HNSW_MAX_SCAN_TUPLES]);
             }
         }
@@ -128,7 +127,7 @@ final class PgVectorSearchOptions
     /**
      * The settings of a filtered dense search's plan (PgVectorStore::filterPlan). exact: index scans off, as the exact
      * option, so the field indexes (bitmap scans) find the rows. index: only the vector index can serve the scan,
-     * with an iterative scan in relaxed order (the statement sorts its hits by distance).
+     * with the resolved scan mode (the statement sorts its hits by distance).
      *
      * @param  'exact'|'index'|'planner'  $plan
      * @param  array<string, mixed>  $options
@@ -143,7 +142,6 @@ final class PgVectorSearchOptions
                 'enable_bitmapscan' => 'off',
                 'enable_sort' => 'off',
                 'jit' => 'off',
-                'hnsw.iterative_scan' => 'relaxed_order',
                 ...(array_key_exists(self::HNSW_EF_SEARCH, $options) ? [] : ['hnsw.ef_search' => self::FILTER_INDEX_EF_SEARCH]),
             ],
             'planner' => [],

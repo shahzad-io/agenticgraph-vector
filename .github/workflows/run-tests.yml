@@ -24,7 +24,7 @@ jobs:
 
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:${{ matrix.pgvector }}
         env:
           POSTGRES_DB: agenticgraph_vector_test
           POSTGRES_USER: agenticgraph
@@ -46,6 +46,7 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         php: [8.4, 8.3]
+        pgvector: [0.8.3-pg16, 1.0.0-pg16]
         laravel: [13.*, 12.*]
         stability: [prefer-stable]
         include:
@@ -54,7 +55,7 @@ jobs:
           - laravel: 12.*
             testbench: 10.*
 
-    name: P${{ matrix.php }} - L${{ matrix.laravel }} - ${{ matrix.stability }} - ${{ matrix.os }}
+    name: P${{ matrix.php }} - L${{ matrix.laravel }} - pgvector ${{ matrix.pgvector }} - ${{ matrix.os }}
 
     steps:
       - name: Checkout code
@@ -85,6 +86,12 @@ jobs:
           done
           echo "Postgres failed to start"
           exit 1
+
+      - name: Log pgvector version
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U agenticgraph -d agenticgraph_vector_test \
+            -c 'CREATE EXTENSION IF NOT EXISTS vector' \
+            -c "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
 
       - name: Wait for Qdrant
         run: |
