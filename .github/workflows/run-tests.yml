@@ -49,13 +49,19 @@ jobs:
         pgvector: [0.8.3-pg16, 1.0.0-pg16]
         laravel: [13.*, 12.*]
         stability: [prefer-stable]
+        # Both Prism lines that composer.json allows, each on both PHP and both Laravel versions: the older Prism
+        # runs with the older pgvector, so the matrix keeps 8 jobs.
         include:
           - laravel: 13.*
             testbench: 11.*
           - laravel: 12.*
             testbench: 10.*
+          - pgvector: 0.8.3-pg16
+            prism: 0.102.*
+          - pgvector: 1.0.0-pg16
+            prism: 0.103.*
 
-    name: P${{ matrix.php }} - L${{ matrix.laravel }} - pgvector ${{ matrix.pgvector }} - ${{ matrix.os }}
+    name: P${{ matrix.php }} - L${{ matrix.laravel }} - Prism ${{ matrix.prism }} - pgvector ${{ matrix.pgvector }} - ${{ matrix.os }}
 
     steps:
       - name: Checkout code
@@ -112,7 +118,15 @@ jobs:
       - name: Install dependencies
         run: |
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-update
-          composer update --${{ matrix.stability }} --prefer-dist --no-interaction
+          composer update --${{ matrix.stability }} --prefer-dist --no-interaction --with "prism-php/prism:${{ matrix.prism }}"
+
+      - name: Check the Prism line
+        env:
+          PRISM: ${{ matrix.prism }}
+        run: |
+          installed=$(composer show prism-php/prism --format=json | jq -r '.versions[0]')
+          echo "prism-php/prism $installed, expected $PRISM"
+          [[ "${installed#v}" == ${PRISM} ]] || { echo "::error::Prism $installed is not $PRISM"; exit 1; }
 
       - name: List Installed Dependencies
         run: composer show -D
