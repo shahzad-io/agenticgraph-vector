@@ -2,11 +2,12 @@
 
 All notable changes to `agenticgraph/vector` will be documented in this file.
 
-## Unreleased
+## 0.2.3 - 2026-12-15
 
 ### Changed
 
 - Allow `prism-php/prism` `^0.103.0` next to `^0.102.0`. Core 0.7 needs Prism 0.103; older core versions keep Prism 0.102. Embeddings, reranking and search do not change: the suite gives the same results on both Prism versions.
+- CI tests both Prism lines.
 
 ## 0.2.2 - 2026-12-11
 
