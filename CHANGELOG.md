@@ -2,7 +2,7 @@
 
 All notable changes to `agenticgraph/vector` will be documented in this file.
 
-## 0.2.3 - 2026-12-15
+## 0.2.3 - 2026-12-16
 
 ### Changed
 
