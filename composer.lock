@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "89cfe8d0c47c5bceb9d2065eca48e3e7",
+    "content-hash": "9beb3674d80284f3b2d28299c1c8e735",
     "packages": [
         {
             "name": "brick/math",
@@ -2536,16 +2536,16 @@
         },
         {
             "name": "prism-php/prism",
-            "version": "v0.102.0",
+            "version": "v0.103.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/prism-php/prism.git",
-                "reference": "b620af44d948d708c75ad43df04ab19580af724b"
+                "reference": "385022b5e0fec9be49a5b8e4a468fdafaa8f1267"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/prism-php/prism/zipball/b620af44d948d708c75ad43df04ab19580af724b",
-                "reference": "b620af44d948d708c75ad43df04ab19580af724b",
+                "url": "https://api.github.com/repos/prism-php/prism/zipball/385022b5e0fec9be49a5b8e4a468fdafaa8f1267",
+                "reference": "385022b5e0fec9be49a5b8e4a468fdafaa8f1267",
                 "shasum": ""
             },
             "require": {
@@ -2603,7 +2603,7 @@
             "description": "A powerful Laravel package for integrating Large Language Models (LLMs) into your applications.",
             "support": {
                 "issues": "https://github.com/prism-php/prism/issues",
-                "source": "https://github.com/prism-php/prism/tree/v0.102.0"
+                "source": "https://github.com/prism-php/prism/tree/v0.103.0"
             },
             "funding": [
                 {
@@ -2611,7 +2611,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-10-16T13:49:49+00:00"
+            "time": "2026-11-07T23:15:09+00:00",
+            "published-time": "2026-11-07T23:33:29+00:00"
         },
         {
             "name": "psr/clock",
