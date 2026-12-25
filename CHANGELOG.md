@@ -2,7 +2,7 @@
 
 All notable changes to `agenticgraph/vector` will be documented in this file.
 
-## 0.3.0 - Unreleased
+## 0.3.0 - 2026-12-25
 
 A short outage of Qdrant or of the embedding provider no longer fails a search. The default behavior changes, so `^0.2` does not install this version.
 
