@@ -60,17 +60,24 @@ final class HttpRetry
             return false;
         }
 
-        if (class_exists(self::CORE_RETRY_CLASS)) {
-            $timeout = (self::CORE_RETRY_CLASS)::timeoutInTimeLeft($request->getOptions()['timeout'], max($longestWaitMs, self::retryAfterMs($exception)));
+        $timeout = self::timeoutInTimeLeft($request->getOptions()['timeout'], max($longestWaitMs, self::retryAfterMs($exception)));
 
-            if ($timeout === null) {
-                return false;
-            }
-
-            $request->timeout($timeout);
+        if ($timeout === null) {
+            return false;
         }
 
+        $request->timeout($timeout);
+
         return true;
+    }
+
+    /**
+     * The timeout of a retry after $waitMs, cut to the time that core gives. Null: no time for a useful retry.
+     * Every retry loop of this package asks this before it waits.
+     */
+    private static function timeoutInTimeLeft(int|float $timeout, int $waitMs): int|float|null
+    {
+        return class_exists(self::CORE_RETRY_CLASS) ? (self::CORE_RETRY_CLASS)::timeoutInTimeLeft($timeout, $waitMs) : $timeout;
     }
 
     /**
@@ -96,7 +103,7 @@ final class HttpRetry
     /**
      * Run $attempt (given the seconds left) until it returns, fails with a non-retryable error, has used
      * $retries retries, or the next try (after its wait, Retry-After included) would start past the $budget
-     * seconds; then its last error is thrown.
+     * seconds or cannot end in the time that core gives; then its last error is thrown.
      * So the whole call, sleeps included, ends within the budget plus connection teardown.
      *
      * @template TReturn
@@ -114,11 +121,16 @@ final class HttpRetry
             } catch (Throwable $exception) {
                 $cause = self::cause($exception, null);
                 $sleep = self::delayMs($retry, $sleepMs, $cause);
+                $next = hrtime(true) + $sleep * 1_000_000;
+                $seconds = $retry > $retries || ! self::retryable($cause) || $next >= $deadline
+                    ? null
+                    : self::timeoutInTimeLeft(($deadline - $next) / 1e9, $sleep);
 
-                if ($retry > $retries || ! self::retryable($cause) || hrtime(true) + $sleep * 1_000_000 >= $deadline) {
+                if ($seconds === null) {
                     throw $exception;
                 }
 
+                $deadline = min($deadline, $next + (int) ($seconds * 1e9));
                 Sleep::usleep($sleep * 1000);
             }
         }

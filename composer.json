@@ -45,6 +45,9 @@
         "phpstan/phpstan-phpunit": "^2.0",
         "spatie/laravel-ray": "^1.43.6"
     },
+    "conflict": {
+        "agenticgraph/agenticgraph": "<0.9"
+    },
     "autoload": {
         "psr-4": {
             "AgenticGraph\\Vector\\": "src/"

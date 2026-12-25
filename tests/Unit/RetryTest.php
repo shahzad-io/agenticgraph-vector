@@ -175,6 +175,34 @@ it('starts no embedding retry that cannot end in the time core gives, and cuts i
     'no useful time' => [12, [30]],
 ]);
 
+it('starts no rerank retry that cannot end in the time core gives, and cuts its timeout to that time', function (string $reranker, array $config, ?int $secondsLeft, int $budget, array $timeouts) {
+    RequestRetry::$secondsLeft = $secondsLeft;
+    $sent = [];
+    Http::fake(function (Request $request, array $options) use (&$sent) {
+        $sent[] = $options['timeout'];
+
+        return Http::response(['message' => 'busy', 'error' => ['message' => 'busy']], 503);
+    });
+    config()->set("vector.rerank.providers.{$reranker}", ['model' => 'm', 'api_key' => 'k', 'timeout' => $budget, 'retries' => 1, 'retry_sleep_ms' => 10, ...$config]);
+
+    expect(Vector::reranker($reranker)->rerank('q', retryHits(2), 2)->failedOpen)->toBeTrue()
+        ->and($sent)->toHaveCount(count($timeouts));
+    foreach ($timeouts as $i => $timeout) {
+        expect($sent[$i])->toEqualWithDelta($timeout, 0.2); // the real time of the test and the wait of 10 ms
+    }
+})->with([
+    'cohere' => ['cohere', ['driver' => 'cohere']],
+    'voyage' => ['voyage', ['driver' => 'voyage']],
+    'llm' => ['llm', ['driver' => 'prism', 'provider' => 'openai']],
+])->with([
+    'no known limit' => [null, 5, [5, 5]],
+    'much time' => [300, 5, [5, 5]],
+    // 2 s stay reserved and the wait counts as 1 s: 3 s, or 7 s, are less than the rest of the budget.
+    'a job of 3 s' => [3, 5, [5]],
+    'no time for the rest of the budget' => [7, 5, [5]],
+    'less than a long budget' => [23, 30, [30, 20]],
+]);
+
 it('marks a connection error retryable without a status', function () {
     Http::fake(['api.openai.com/*' => Http::failedConnection('cURL error 7: Failed to connect')]);
 

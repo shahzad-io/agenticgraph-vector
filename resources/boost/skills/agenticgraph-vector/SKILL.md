@@ -5,7 +5,7 @@ description: "Use AgenticGraph vector search: named stores and configuration, th
 
 # AgenticGraph Vector
 
-docs-sha: ef7a20b
+docs-sha: 83c846f
 
 Condensed from the AgenticGraph docs (`/docs/vector-...` paths below) at that commit. When a detail here and the package source disagree, the source wins.
 
@@ -338,7 +338,7 @@ VECTOR_QDRANT_URL=http://127.0.0.1:6333
 ```
 
 - Config `stores.qdrant`: `url` (`VECTOR_QDRANT_URL`, no default), `api_key` (`VECTOR_QDRANT_API_KEY`), `timeout` (10 s, `VECTOR_QDRANT_TIMEOUT`), `connect_timeout` (3 s, `VECTOR_QDRANT_CONNECT_TIMEOUT`), `retries` (3, reads only, `VECTOR_QDRANT_RETRIES`), `batch_size` (100, `VECTOR_QDRANT_BATCH_SIZE`), `collection_prefix` (empty, `VECTOR_QDRANT_COLLECTION_PREFIX`). A read is sent again after a 408, 429, 5xx, timeout or connection error; a write and `healthCheck()` never.
-- Do not wrap a search in another retry (a node with `getRetryAttempts()`, `retry()`): the two multiply. Keep one, or set `VECTOR_QDRANT_RETRIES=0` and `VECTOR_EMBEDDINGS_RETRIES=0`. This version (0.3) is made for core 0.9, which has no node retries by default. Core 0.8 and older have 3, so there one request is sent up to 16 times: use vector `^0.2.3`. With core 0.9 no retry starts that cannot end before the job or the lease does; without it, size `timeout` and `retries` for the job yourself.
+- Do not wrap a search in another retry (a node with `getRetryAttempts()`, `retry()`): the two multiply. Keep one, or set `VECTOR_QDRANT_RETRIES=0` and `VECTOR_EMBEDDINGS_RETRIES=0`. This version (0.3) is made for core 0.9, which has no node retries by default. Core 0.8 and older have 3, so there one request would be sent up to 16 times: Composer refuses 0.3 there, use vector `^0.2.3`. With core 0.9 no retry (embedding, Qdrant read, rerank) starts that cannot end before the job or the lease does; without it, size `timeout` and `retries` for the job yourself.
 - Capabilities: `ListIds`, `UpdateMetadata`, `DeleteByFilter`, `FilterNot`, `FilterContains`, `FilterRange`, `Aliases`, `QueuedIngest`. Not: `Keyword`, `KeywordWebsearch`, `KeywordLanguages`, `Migrations`, `RebuildIndex`, `AtomicBatches`, `UndeclaredFilters`.
 - Declare every field you filter on in `filterable`; the store makes a payload index for each at create.
 - Index: `index: 'hnsw'` with `indexOptions: ['m' => 16, 'ef_construct' => 100]`, integers. `options()` keys: `exact` (bool), `hnsw_ef` (int).

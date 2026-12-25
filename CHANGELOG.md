@@ -8,16 +8,17 @@ A short outage of Qdrant or of the embedding provider no longer fails a search. 
 
 **Made for core 0.9.** Core 0.9 runs a failed node once, and these retries take the place of the node retries. Update both together: `composer require agenticgraph/agenticgraph:^0.9 agenticgraph/vector:^0.3 -W`. The core stays optional.
 
-**With core 0.8 or older, stay on `^0.2.3`.** Version 0.3.0 installs there and searches work, but see [With an older core](#with-an-older-core).
+**With core 0.8 or older, stay on `^0.2.3`.** Composer refuses 0.3.0 there: see [With an older core](#with-an-older-core).
 
 ### Added
 
 - **A failed Qdrant read is sent again, up to 3 times**, after a 408, a 429, a 5xx, a timeout or a connection error: search, fetch, `listIds()`, counts and the collection record. The waits are 0.5 to 1, 1 to 2 and 2 to 4 seconds, or a `Retry-After` of up to 10 seconds. A write is never sent again, because one that timed out may have been applied. `healthCheck()` has no retry.
 - `stores.qdrant.retries` (`VECTOR_QDRANT_RETRIES`, default `3`, `0` turns it off). A published config needs no change.
-- **With core 0.9, retries stay in the time of the job.** No embedding or Qdrant retry starts that cannot end before the queue worker stops the job or the lease of the run ends, and its timeout is cut to the time that is left.
+- **With core 0.9, retries stay in the time of the job.** No embedding, Qdrant or rerank retry starts that cannot end before the queue worker stops the job or the lease of the run ends, and its timeout is cut to the time that is left.
 
 ### Changed
 
+- **A Composer conflict with core below 0.9.** An app without the core, and an app with a development branch of it, install as before.
 - **Embedding retries are longer:** 3 retries (it was 2), a first wait of 1000 ms (500) and a `Retry-After` of up to 10000 ms (2000). A published `config/vector.php` keeps its own values: change `retries`, `retry_sleep_ms` and `retry_after_max_ms` there.
 - A 408 is a temporary error, for embeddings and rerankers too.
 - The locked development dependencies have the current security updates. The version ranges of the package do not change.
@@ -30,12 +31,12 @@ A short outage of Qdrant or of the embedding provider no longer fails a search. 
 
 ### With an older core
 
-Composer does not stop you from installing 0.3.0 next to core 0.8 or older. Search, ingest and tracing work, but the retries are not safe there:
+Composer refuses 0.3.0 next to core 0.8 or older, because the retries are not safe there:
 
 - **They multiply with the node retries**, which are 3 by default before core 0.9. One request that always fails is sent up to 16 times (0.2.3: 4 for a Qdrant search, 12 for an embedding), and a search with an embedding sends up to 36 requests.
 - **They do not know the time of the job.** The queue worker can kill the job during a retry.
 
-Use `^0.2.3`. If you must use 0.3.0 there, set `VECTOR_QDRANT_RETRIES=0` and `VECTOR_EMBEDDINGS_RETRIES=0`: the node retries then do the work.
+Use `^0.2.3` there. `composer require agenticgraph/vector` without a version picks it for you.
 
 ## 0.2.3 - 2026-12-16
 

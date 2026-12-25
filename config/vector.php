@@ -271,8 +271,8 @@ return [
     | timeout is the total seconds a rerank may take, retries included: a
     | 429, a 5xx or a connection error or timeout is retried up to retries
     | times (waits as for embeddings) while the budget lasts, then fail_open
-    | applies. An entry's own timeout, retries or retry_sleep_ms overrides
-    | these.
+    | applies. With core 0.9 no retry starts that cannot end before the job
+    | does. An entry's own timeout, retries or retry_sleep_ms overrides these.
     |
     */
 
