@@ -2,9 +2,13 @@
 
 All notable changes to `agenticgraph/vector` will be documented in this file.
 
-## 0.2.4 - Unreleased
+## 0.3.0 - Unreleased
 
-A short outage of Qdrant or of the embedding provider no longer fails a search. Core 0.9 runs a failed node once, so update both together: `composer require agenticgraph/agenticgraph:^0.9 agenticgraph/vector:^0.2.4 -W`.
+A short outage of Qdrant or of the embedding provider no longer fails a search. The default behavior changes, so `^0.2` does not install this version.
+
+**Made for core 0.9.** Core 0.9 runs a failed node once, and these retries take the place of the node retries. Update both together: `composer require agenticgraph/agenticgraph:^0.9 agenticgraph/vector:^0.3 -W`. The core stays optional.
+
+**With core 0.8 or older, stay on `^0.2.3`.** Version 0.3.0 installs there and searches work, but see [With an older core](#with-an-older-core).
 
 ### Added
 
@@ -16,12 +20,22 @@ A short outage of Qdrant or of the embedding provider no longer fails a search. 
 
 - **Embedding retries are longer:** 3 retries (it was 2), a first wait of 1000 ms (500) and a `Retry-After` of up to 10000 ms (2000). A published `config/vector.php` keeps its own values: change `retries`, `retry_sleep_ms` and `retry_after_max_ms` there.
 - A 408 is a temporary error, for embeddings and rerankers too.
+- The locked development dependencies have the current security updates. The version ranges of the package do not change.
 - In a batch job of a queued ingest the Qdrant reads have no retries, like the embedding request: the job retries the batch.
 
 ### Before you update
 
-- **Remove other retries around a search, or set the new ones to 0.** They multiply. With core 0.8, where a node has 3 retries by default, one request that always fails is sent up to 16 times (0.2.3: 4 for a Qdrant search, 12 for an embedding), and a search with an embedding sends up to 36 requests. With core 0.9 the numbers are 4 and 12.
+- **Remove other retries around a search, or set the new ones to 0.** They multiply. With core 0.9 and no node retries, one request that always fails is sent up to 4 times, and a search with an embedding sends up to 12 requests.
 - **Without core 0.9 the package does not know when a job must end.** The longest time is about 127 seconds for an embedding request (it was about 92) and about 47 seconds for a Qdrant read (it was 10). If a job or a web request has less time, lower `timeout` or `retries`.
+
+### With an older core
+
+Composer does not stop you from installing 0.3.0 next to core 0.8 or older. Search, ingest and tracing work, but the retries are not safe there:
+
+- **They multiply with the node retries**, which are 3 by default before core 0.9. One request that always fails is sent up to 16 times (0.2.3: 4 for a Qdrant search, 12 for an embedding), and a search with an embedding sends up to 36 requests.
+- **They do not know the time of the job.** The queue worker can kill the job during a retry.
+
+Use `^0.2.3`. If you must use 0.3.0 there, set `VECTOR_QDRANT_RETRIES=0` and `VECTOR_EMBEDDINGS_RETRIES=0`: the node retries then do the work.
 
 ## 0.2.3 - 2026-12-16
 

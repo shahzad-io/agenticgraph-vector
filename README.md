@@ -25,14 +25,18 @@ The three packages are released together:
 | Package | Version | Works with |
 |---|---|---|
 | `agenticgraph/agenticgraph` (core) | 0.9.x | PHP 8.3+, Laravel 12.61.1+ or 13.12+, Prism 0.103 |
-| `agenticgraph/vector` | 0.2.x | PHP 8.3+, Laravel 12.61.1+ or 13.12+, Prism 0.102 or 0.103, PostgreSQL with pgvector (0.8+ for iterative scan). Core 0.2.x, 0.3.x, 0.4.x, 0.5.x, 0.6.x, 0.7.x, 0.8.x or 0.9.x is optional (tracing, and from 0.9.x the time limit of retries) |
+| `agenticgraph/vector` | 0.3.x | PHP 8.3+, Laravel 12.61.1+ or 13.12+, Prism 0.102 or 0.103, PostgreSQL with pgvector (0.8+ for iterative scan). Made for core 0.9.x, which is optional (tracing, and the time limit of retries). With core 0.8.x or older, use vector 0.2.x |
 | `@agenticgraph/stream-client`, `@agenticgraph/stream-react`, `@agenticgraph/stream-vue` | 0.2.x | Core 0.3.x, 0.4.x, 0.5.x, 0.6.x, 0.7.x, 0.8.x or 0.9.x on the server (stream wire contract v1.1; `BroadcastTransport` needs core 0.3.0 or later; `SSETransport` also works with core 0.2.x; the `skipped` reason of core 0.4.0 is in the types from client 0.2.1), Node.js 18+, React 18+ or Vue 3.4+ for the adapters |
+
+**Vector 0.3.0 with core 0.8 or older:** it installs and searches work, but its retries multiply with the node retries of that core (one request up to 16 times, a search up to 36 requests), and they do not know when the job must end. Stay on `agenticgraph/vector:^0.2.3` there.
 
 ## Installation
 
 ```bash
-composer require agenticgraph/vector
+composer require agenticgraph/vector:^0.3
 ```
+
+With core 0.8 or older, install `agenticgraph/vector:^0.2.3`.
 
 With the pgvector driver, define a pgvector connection in `config/database.php`, then set:
 
