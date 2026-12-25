@@ -78,6 +78,10 @@ return [
             'api_key' => env('VECTOR_QDRANT_API_KEY'),
             'timeout' => (float) env('VECTOR_QDRANT_TIMEOUT', 10),
             'connect_timeout' => (float) env('VECTOR_QDRANT_CONNECT_TIMEOUT', 3),
+            // Retries of one read (search, fetch, listIds, countDocuments, the registry) after a 408, a 429, a 5xx or a
+            // connection error or timeout, with waits of 0.5 to 1, 1 to 2 and 2 to 4 seconds. A write is never sent
+            // again. Set 0 when your code, a job or a graph node retries the whole search: the two would multiply.
+            'retries' => (int) env('VECTOR_QDRANT_RETRIES', 3),
             'batch_size' => (int) env('VECTOR_QDRANT_BATCH_SIZE', 100),
 
             // Prepended to every collection and alias name this store creates or reads. Two stores with
@@ -128,15 +132,16 @@ return [
                 // null when unset or empty: Prism then uses its own base URL for the provider. Set it for an
                 // OpenAI-compatible gateway (for example LiteLLM). Per request, not global.
                 'url' => env('VECTOR_EMBEDDINGS_URL') ?: null,
-                // Seconds per request. A 429, a 5xx or a connection error or timeout is retried up to `retries`
+                // Seconds per request. A 408, a 429, a 5xx or a connection error or timeout is retried up to `retries`
                 // times, waiting retry_sleep_ms x 2^(retry - 1) with jitter (half to all of it), or the
                 // provider's Retry-After when longer, up to retry_after_max_ms; a longer Retry-After fails the
                 // request as retryable instead. Other errors (400, 401, 413) are not retried. Inside a queued
-                // ingest job retries are off: the job's tries and backoff retry the batch.
+                // ingest job retries are off: the job's tries and backoff retry the batch. With core 0.9 no retry
+                // starts that cannot end before the job does. Without it, four tries of 30 s can outlast a job.
                 'timeout' => (int) env('VECTOR_EMBEDDINGS_TIMEOUT', 30),
-                'retries' => (int) env('VECTOR_EMBEDDINGS_RETRIES', 2),
-                'retry_sleep_ms' => (int) env('VECTOR_EMBEDDINGS_RETRY_SLEEP_MS', 500),
-                'retry_after_max_ms' => (int) env('VECTOR_EMBEDDINGS_RETRY_AFTER_MAX_MS', 2000),
+                'retries' => (int) env('VECTOR_EMBEDDINGS_RETRIES', 3),
+                'retry_sleep_ms' => (int) env('VECTOR_EMBEDDINGS_RETRY_SLEEP_MS', 1000),
+                'retry_after_max_ms' => (int) env('VECTOR_EMBEDDINGS_RETRY_AFTER_MAX_MS', 10000),
             ],
 
             'deterministic' => [
@@ -178,9 +183,9 @@ return [
     | retry_after, or a slow batch can run twice at once; queue() refuses
     | otherwise. Dimension, metadata and missing-collection errors fail at
     | once, as do embedding errors that are not retryable (400, 401, 413);
-    | connection errors and retryable embedding errors (429, 5xx, timeouts)
-    | retry after the backoff seconds (the embedding provider's own retries
-    | are off inside the job). queue() also refuses when the collection's
+    | connection errors and retryable embedding errors (408, 429, 5xx,
+    | timeouts) retry after the backoff seconds (the retries of the embedding
+    | provider and of Qdrant reads are off inside the job). queue() also refuses when the collection's
     | Prism provider timeout plus 5 s is not below timeout. For large
     | batches raise the provider timeout, this timeout and retry_after.
     |

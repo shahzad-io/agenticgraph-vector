@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace AgenticGraph\Vector\Support;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Sleep;
 use Throwable;
 
 /**
- * The retry rule for embedding and rerank requests, decided on the raw HTTP client exception (before Prism maps
- * it): 429, 5xx (529 included) and connection errors or timeouts retry; every other status does not.
+ * The retry rule for embedding, rerank and Qdrant read requests, decided on the raw HTTP client exception (before
+ * Prism maps it): 408, 429, 5xx (529 included) and connection errors or timeouts retry; every other status does not.
  */
 final class HttpRetry
 {
+    /** Core 0.9 and later: its timeoutInTimeLeft() knows how long another request may take in this run or job. */
+    private const CORE_RETRY_CLASS = 'Shahzad\AgenticGraph\Llm\RequestRetry';
+
     public static function retryable(?Throwable $exception): bool
     {
         if ($exception instanceof ConnectionException) {
@@ -23,7 +27,7 @@ final class HttpRetry
 
         $status = self::status($exception);
 
-        return $status === 429 || $status >= 500;
+        return $status === 408 || $status === 429 || $status >= 500;
     }
 
     public static function status(?Throwable $exception): ?int
@@ -47,8 +51,31 @@ final class HttpRetry
     }
 
     /**
-     * Whether an embedding request retries: the error is retryable and the provider's Retry-After, if any, is at
-     * most $retryAfterMaxMs. A longer Retry-After fails the request (still retryable) rather than sleeping.
+     * The `when` of a Laravel HTTP retry: shouldRetry(), and the retry can end in the time that core gives. The next
+     * try gets the shorter timeout. Without core 0.9 no limit is known, so the timeout and the retries are the limit.
+     */
+    public static function allows(Throwable $exception, PendingRequest $request, int $retryAfterMaxMs, int $longestWaitMs): bool
+    {
+        if (! self::shouldRetry($exception, $retryAfterMaxMs)) {
+            return false;
+        }
+
+        if (class_exists(self::CORE_RETRY_CLASS)) {
+            $timeout = (self::CORE_RETRY_CLASS)::timeoutInTimeLeft($request->getOptions()['timeout'], max($longestWaitMs, self::retryAfterMs($exception)));
+
+            if ($timeout === null) {
+                return false;
+            }
+
+            $request->timeout($timeout);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether a request retries: the error is retryable and the server's Retry-After, if any, is at most
+     * $retryAfterMaxMs. A longer Retry-After fails the request (still retryable) rather than sleeping.
      */
     public static function shouldRetry(?Throwable $exception, int $retryAfterMaxMs): bool
     {
