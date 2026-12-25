@@ -24,7 +24,9 @@ use AgenticGraph\Vector\Tests\Support\RecordingTraceExporter;
 use AgenticGraph\Vector\ValueObjects\CollectionDefinition;
 use AgenticGraph\Vector\ValueObjects\Document;
 use AgenticGraph\Vector\ValueObjects\StoreCapabilities;
+use AgenticGraph\Vector\VectorManager;
 use Illuminate\Bus\PendingBatch;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\Middleware\FailOnException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
@@ -246,6 +248,19 @@ it('turns provider retries off inside a worker job: the job retries the batch', 
     expect($run->status)->toBe('completed')
         ->and($run->batches[0]['attempts'])->toBe(2);
     Http::assertSentCount(2);
+    Sleep::assertNeverSlept();
+});
+
+it('turns Qdrant read retries off inside a worker job too', function () {
+    Sleep::fake();
+    config()->set('vector.stores.qdrant_down', ['driver' => 'qdrant', 'url' => 'http://qdrant.test']);
+    Http::fake(['qdrant.test/*' => Http::failedConnection('refused')]);
+
+    $job = new IngestBatchJob('qdrant_down', 'docs', [], 'run', 0, ingestDocuments(1));
+    $job->job = Mockery::mock(Job::class);
+
+    expect(fn () => $job->handle(app(VectorManager::class)))->toThrow(VectorConnectionException::class);
+    Http::assertSentCount(1);
     Sleep::assertNeverSlept();
 });
 

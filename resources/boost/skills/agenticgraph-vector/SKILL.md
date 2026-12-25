@@ -5,7 +5,7 @@ description: "Use AgenticGraph vector search: named stores and configuration, th
 
 # AgenticGraph Vector
 
-docs-sha: eddc598
+docs-sha: 433b795
 
 Condensed from the AgenticGraph docs (`/docs/vector-...` paths below) at that commit. When a detail here and the package source disagree, the source wins.
 
@@ -34,7 +34,7 @@ Docs: `/docs/vector-overview`, `/docs/vector-guide-choosing-a-store`, `/docs/vec
 ## Install and configure
 
 ```bash
-composer require agenticgraph/vector
+composer require agenticgraph/vector:^0.3   # made for core 0.9; with core 0.8 or older use ^0.2.3
 php artisan vendor:publish --tag=vector-config
 ```
 
@@ -66,15 +66,15 @@ Docs: `/docs/vector-installation`
 | `stores.pgvector.table_prefix` | `''` | Prefix of this store's tables (lowercase letters, digits, `_`; at most 12 characters) |
 | `stores.qdrant.url` | none | `VECTOR_QDRANT_URL`. See [Qdrant](#qdrant) for the other keys. |
 | `stores.pgvector.registry_table` | `{table_prefix}vector_collection_registry` | Name, dimensions, metric per collection; an explicit value is used as written |
-| `embeddings.default` | `prism` | Prism. No vendor default: set `VECTOR_EMBEDDINGS_PRISM_PROVIDER` and `VECTOR_EMBEDDINGS_MODEL` (example: `openai`, `text-embedding-3-small`), or the first embedding call throws. `dimensions` null (unset) asks the provider: one extra embed call per process when a collection is created without dimensions. Set `VECTOR_EMBEDDINGS_DIMENSIONS` to skip it. `api_key` null means Prism's provider key (e.g. `OPENAI_API_KEY`). `url` (`VECTOR_EMBEDDINGS_URL`) sends this entry's requests to another base URL, such as a gateway; the Prism reranker entry has its own `url` (`VECTOR_RERANK_PRISM_URL`). On an HTTP error from a configured url the exception ends with `(configured url: ...)`. Prism entries take `timeout` (30 s), `retries` (2, on 429, 5xx and connection errors only; `Retry-After` honored up to `retry_after_max_ms`, 2000, longer fails the request as retryable) and `retry_sleep_ms` (500, doubled per retry). |
+| `embeddings.default` | `prism` | Prism. No vendor default: set `VECTOR_EMBEDDINGS_PRISM_PROVIDER` and `VECTOR_EMBEDDINGS_MODEL` (example: `openai`, `text-embedding-3-small`), or the first embedding call throws. `dimensions` null (unset) asks the provider: one extra embed call per process when a collection is created without dimensions. Set `VECTOR_EMBEDDINGS_DIMENSIONS` to skip it. `api_key` null means Prism's provider key (e.g. `OPENAI_API_KEY`). `url` (`VECTOR_EMBEDDINGS_URL`) sends this entry's requests to another base URL, such as a gateway; the Prism reranker entry has its own `url` (`VECTOR_RERANK_PRISM_URL`). On an HTTP error from a configured url the exception ends with `(configured url: ...)`. Prism entries take `timeout` (30 s), `retries` (3, on 408, 429, 5xx and connection errors only; `Retry-After` honored up to `retry_after_max_ms`, 10000, longer fails the request as retryable) and `retry_sleep_ms` (1000, doubled per retry). A published config keeps its older values (2, 2000, 500). |
 | `embeddings.providers.deterministic` | 8 dims | Local hashes for tests. Never tune scores on it. |
 | `events.enabled` | `true` | `VectorOperationCompleted` / `VectorOperationFailed` / `VectorEmbeddingCompleted` / `VectorRerankCompleted` / `VectorRerankFailed` |
 | `rerank.default` | none | Reranker used by `rerank()` without a name. `VECTOR_RERANK_PROVIDER`; unset, `rerank()` without `using:` throws. |
 | `rerank.fail_open` | `true` | On a reranker error or timeout, return the store order. `VECTOR_RERANK_FAIL_OPEN` |
-| `rerank.timeout`, `rerank.retries`, `rerank.retry_sleep_ms` | `5`, `2`, `500` | Total seconds per rerank, retries included (429, 5xx, timeouts), then fail-open. `VECTOR_RERANK_TIMEOUT`, `VECTOR_RERANK_RETRIES`, `VECTOR_RERANK_RETRY_SLEEP_MS` |
+| `rerank.timeout`, `rerank.retries`, `rerank.retry_sleep_ms` | `5`, `2`, `500` | Total seconds per rerank, retries included (408, 429, 5xx, timeouts), then fail-open. `VECTOR_RERANK_TIMEOUT`, `VECTOR_RERANK_RETRIES`, `VECTOR_RERANK_RETRY_SLEEP_MS` |
 | `collapse.overfetch` | `3` | Chunks fetched per requested hit by `collapse()`. `VECTOR_COLLAPSE_OVERFETCH` |
 | `queue.connection`, `queue.queue` | none | Queue for `queue()->upsert()`; unset uses the app's default. `VECTOR_QUEUE_CONNECTION`, `VECTOR_QUEUE` |
-| `queue.tries`, `queue.backoff`, `queue.timeout` | `3`, `[10, 30, 60]`, `60` | Per batch job. The timeout must be below the connection's `retry_after` and above the Prism provider's `timeout` + 5 s (defaults pass). Inside the job the provider's retries are off; tries and backoff retry the batch. `VECTOR_QUEUE_TRIES`, `VECTOR_QUEUE_TIMEOUT` |
+| `queue.tries`, `queue.backoff`, `queue.timeout` | `3`, `[10, 30, 60]`, `60` | Per batch job. The timeout must be below the connection's `retry_after` and above the Prism provider's `timeout` + 5 s (defaults pass). Inside the job the retries of the provider and of Qdrant reads are off; tries and backoff retry the batch. `VECTOR_QUEUE_TRIES`, `VECTOR_QUEUE_TIMEOUT` |
 
 - A published `config/vector.php` keeps its values. The package adds what it lacks: a store of the defaults (such as `qdrant`) that the file does not list, keys added to a default store of the same driver, and keys and sections added to the other sections. A store missing from the file works once its env values are set (`VECTOR_QDRANT_URL`). Lists such as `queue.backoff` and the provider maps are used as published.
 - `stores.memory` (driver `memory`) is a reference store in plain PHP: exact search, pgvector's score math and capabilities, data for the life of its manager (one request or queued job on Octane and queue workers). For app tests: `VECTOR_STORE=memory` with `VECTOR_EMBEDDINGS_PROVIDER=deterministic`. Not for production.
@@ -337,7 +337,8 @@ VECTOR_STORE=qdrant
 VECTOR_QDRANT_URL=http://127.0.0.1:6333
 ```
 
-- Config `stores.qdrant`: `url` (`VECTOR_QDRANT_URL`, no default), `api_key` (`VECTOR_QDRANT_API_KEY`), `timeout` (10 s, `VECTOR_QDRANT_TIMEOUT`), `connect_timeout` (3 s, `VECTOR_QDRANT_CONNECT_TIMEOUT`), `batch_size` (100, `VECTOR_QDRANT_BATCH_SIZE`), `collection_prefix` (empty, `VECTOR_QDRANT_COLLECTION_PREFIX`). No automatic retry.
+- Config `stores.qdrant`: `url` (`VECTOR_QDRANT_URL`, no default), `api_key` (`VECTOR_QDRANT_API_KEY`), `timeout` (10 s, `VECTOR_QDRANT_TIMEOUT`), `connect_timeout` (3 s, `VECTOR_QDRANT_CONNECT_TIMEOUT`), `retries` (3, reads only, `VECTOR_QDRANT_RETRIES`), `batch_size` (100, `VECTOR_QDRANT_BATCH_SIZE`), `collection_prefix` (empty, `VECTOR_QDRANT_COLLECTION_PREFIX`). A read is sent again after a 408, 429, 5xx, timeout or connection error; a write and `healthCheck()` never.
+- Do not wrap a search in another retry (a node with `getRetryAttempts()`, `retry()`): the two multiply. Keep one, or set `VECTOR_QDRANT_RETRIES=0` and `VECTOR_EMBEDDINGS_RETRIES=0`. This version (0.3) is made for core 0.9, which has no node retries by default. Core 0.8 and older have 3, so there one request would be sent up to 16 times: Composer refuses 0.3 there, use vector `^0.2.3`. With core 0.9 no retry (embedding, Qdrant read, rerank) starts that cannot end before the job or the lease does; without it, size `timeout` and `retries` for the job yourself.
 - Capabilities: `ListIds`, `UpdateMetadata`, `DeleteByFilter`, `FilterNot`, `FilterContains`, `FilterRange`, `Aliases`, `QueuedIngest`. Not: `Keyword`, `KeywordWebsearch`, `KeywordLanguages`, `Migrations`, `RebuildIndex`, `AtomicBatches`, `UndeclaredFilters`.
 - Declare every field you filter on in `filterable`; the store makes a payload index for each at create.
 - Index: `index: 'hnsw'` with `indexOptions: ['m' => 16, 'ef_construct' => 100]`, integers. `options()` keys: `exact` (bool), `hnsw_ef` (int).
@@ -450,7 +451,7 @@ All extend `VectorException` (`AgenticGraph\Vector\Exceptions`).
 | `VectorDuplicateDocumentException` | `insert()` with an existing or repeated id (a `VectorQueryException`) |
 | `VectorDimensionMismatchException` | Vector width differs from the collection's dimensions |
 | `VectorExtensionMissingException` | pgvector not installed and cannot be created |
-| `VectorEmbeddingException` | Embedding provider call failed (key, Prism config). `retryable` (429, 5xx, timeout) and `status` (HTTP status or null) |
+| `VectorEmbeddingException` | Embedding provider call failed (key, Prism config). `retryable` (408, 429, 5xx, timeout) and `status` (HTTP status or null) |
 | `VectorInvalidMetadataException` | Non-scalar metadata |
 | `VectorInvalidFilterException` | Nested key, non-scalar or mixed-type value, unknown operator, range on a non-ISO string |
 | `VectorUnsupportedOperationException` | Store lacks the feature; check `capabilities()` |

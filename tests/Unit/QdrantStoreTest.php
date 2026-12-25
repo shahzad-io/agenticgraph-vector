@@ -21,9 +21,18 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Ramsey\Uuid\Uuid;
+use Shahzad\AgenticGraph\Llm\RequestRetry;
 
 const QDRANT_FIELDS = ['tag' => 'keyword', 'n' => 'integer', 'price' => 'float', 'on' => 'bool', 'at' => 'datetime', 'tags' => 'keyword_list'];
+
+// A failed read waits before its retries.
+beforeEach(fn () => Sleep::fake());
+
+afterEach(function () {
+    RequestRetry::$secondsLeft = null;
+});
 
 function qdrantStore(array $config = []): QdrantStore
 {
@@ -560,3 +569,116 @@ it('names the field, collection and store of an undeclared filter, with the line
         ->toContain('store [qdrant] has no migrations')
         ->not->toContain('vector:migrate');
 });
+
+/**
+ * Runs $call against a Qdrant where every request to "METHOD path" gives $answer, and counts those requests.
+ */
+function qdrantTries(string $route, Closure $answer, Closure $call, array $config = []): int
+{
+    $tries = 0;
+    $routes = [
+        'POST /collections/docs/points' => ['result' => [['id' => pid('a'), 'payload' => ['id' => 'a']]]],
+        'POST /collections/docs/points/scroll' => ['result' => ['points' => []]],
+        'GET /aliases' => ['result' => ['aliases' => []]],
+        'GET /collections' => ['result' => ['collections' => []]],
+        'GET /collections/new' => Http::response([], 404),
+        'GET /collections/docs/exists' => ['result' => ['exists' => true]],
+    ];
+    $routes[$route] = function (Request $request) use (&$tries, $answer) {
+        $tries++;
+
+        return $answer($request);
+    };
+    fakeQdrant(routes: $routes);
+
+    try {
+        $call(qdrantStore($config));
+    } catch (VectorQueryException|VectorConnectionException|VectorCollectionNotFoundException) {
+    }
+
+    return $tries;
+}
+
+dataset('qdrant reads', [
+    'search: the registry' => ['GET /collections/docs', fn (QdrantStore $s) => $s->search(new SearchQuery('docs', [1, 0]))],
+    'search: the query' => ['POST /collections/docs/points/query', fn (QdrantStore $s) => $s->search(new SearchQuery('docs', [1, 0]))],
+    'fetch' => ['POST /collections/docs/points', fn (QdrantStore $s) => $s->fetch('docs', ['a'])],
+    'listIds' => ['POST /collections/docs/points/scroll', fn (QdrantStore $s) => $s->listIds('docs')],
+    'countDocuments' => ['POST /collections/docs/points/count', fn (QdrantStore $s) => $s->countDocuments('docs')],
+    'collectionExists' => ['GET /collections/docs/exists', fn (QdrantStore $s) => $s->collectionExists('docs')],
+    'listCollections' => ['GET /collections', fn (QdrantStore $s) => $s->listCollections()],
+    'updateMetadata: the ids it reads first' => ['POST /collections/docs/points', fn (QdrantStore $s) => $s->updateMetadata('docs', ['a' => ['n' => 1]])],
+]);
+
+dataset('qdrant writes', [
+    'upsert' => ['PUT /collections/docs/points', fn (QdrantStore $s) => $s->upsert('docs', [new Document('a', 'text', vector: [1.0, 0.0])])],
+    'delete' => ['POST /collections/docs/points/delete', fn (QdrantStore $s) => $s->delete('docs', 'a')],
+    'deleteByFilter' => ['POST /collections/docs/points/delete', fn (QdrantStore $s) => $s->deleteByFilter('docs', NormalizedFilter::fromAssociative(['n' => 1]))],
+    'updateMetadata' => ['POST /collections/docs/points/batch', fn (QdrantStore $s) => $s->updateMetadata('docs', ['a' => ['n' => 1]])],
+    'createCollection' => ['PUT /collections/new', fn (QdrantStore $s) => $s->createCollection(new CollectionDefinition('new', dimensions: 2))],
+    'createCollection: an index' => ['PUT /collections/new/index', fn (QdrantStore $s) => $s->createCollection(new CollectionDefinition('new', dimensions: 2))],
+    'deleteCollection' => ['DELETE /collections/docs', fn (QdrantStore $s) => $s->deleteCollection('docs')],
+    'pointAlias' => ['POST /collections/aliases', fn (QdrantStore $s) => $s->pointAlias('live', 'docs')],
+]);
+
+it('retries a read on a temporary error, three times', function (string $route, Closure $call, Closure $answer) {
+    expect(qdrantTries($route, $answer, $call))->toBe(4);
+    Sleep::assertSleptTimes(3);
+})->with('qdrant reads')->with([
+    '408' => [fn () => Http::response([], 408)],
+    '429' => [fn () => Http::response([], 429)],
+    '503' => [fn () => Http::response([], 503)],
+    'connection' => [fn () => throw new ConnectionException('cURL error 28: Operation timed out')],
+]);
+
+it('never retries a write: one that timed out may have been applied', function (string $route, Closure $call, Closure $answer) {
+    expect(qdrantTries($route, $answer, $call))->toBe(1);
+    Sleep::assertNeverSlept();
+})->with('qdrant writes')->with([
+    '503' => [fn () => Http::response([], 503)],
+    'connection' => [fn () => throw new ConnectionException('cURL error 28: Operation timed out')],
+]);
+
+it('does not retry a read on a lasting error, nor a health check', function (string $route, int $status, Closure $call) {
+    expect(qdrantTries($route, fn () => Http::response([], $status), $call))->toBe(1);
+    Sleep::assertNeverSlept();
+})->with([
+    '400' => ['POST /collections/docs/points/count', 400, fn (QdrantStore $s) => $s->countDocuments('docs')],
+    '401' => ['POST /collections/docs/points/count', 401, fn (QdrantStore $s) => $s->countDocuments('docs')],
+    '404' => ['POST /collections/docs/points/count', 404, fn (QdrantStore $s) => $s->countDocuments('docs')],
+    'health check' => ['GET /readyz', 503, fn (QdrantStore $s) => $s->healthCheck()],
+]);
+
+it('answers a read whose retry succeeds', function () {
+    $tries = 0;
+    fakeQdrant(routes: ['POST /collections/docs/points/count' => function () use (&$tries) {
+        return ++$tries < 4 ? Http::response([], 503) : Http::response(['result' => ['count' => 3]]);
+    }]);
+
+    expect(qdrantStore()->countDocuments('docs'))->toBe(3)->and($tries)->toBe(4);
+});
+
+it('takes the number of read retries from the store, and 0 turns them off', function (mixed $retries, int $tries) {
+    expect(qdrantTries('POST /collections/docs/points/count', fn () => Http::response([], 503), fn (QdrantStore $s) => $s->countDocuments('docs'), ['retries' => $retries]))->toBe($tries);
+})->with([[0, 1], [1, 2], [null, 4]]);
+
+it('fails a read at once on a Retry-After above 10 s', function (string $retryAfter, int $tries) {
+    expect(qdrantTries('POST /collections/docs/points/count', fn () => Http::response([], 429, ['Retry-After' => $retryAfter]), fn (QdrantStore $s) => $s->countDocuments('docs')))->toBe($tries);
+})->with([['10', 4], ['11', 1]]);
+
+it('starts no read retry that cannot end in the time core gives, and cuts its timeout to that time', function (?int $secondsLeft, array $timeouts) {
+    RequestRetry::$secondsLeft = $secondsLeft;
+    $sent = [];
+    Http::fake(function (Request $request, array $options) use (&$sent) {
+        $sent[] = $options['timeout'];
+
+        return Http::response([], 503);
+    });
+
+    expect(fn () => qdrantStore(['timeout' => 20, 'retries' => 1])->countDocuments('docs'))->toThrow(VectorQueryException::class)
+        ->and($sent)->toEqual($timeouts);
+})->with([
+    'no known limit' => [null, [20, 20]],
+    'less than the timeout' => [18, [20, 15]],
+    'no useful time' => [12, [20]],
+]);

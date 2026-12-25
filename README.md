@@ -24,15 +24,19 @@ The three packages are released together:
 
 | Package | Version | Works with |
 |---|---|---|
-| `agenticgraph/agenticgraph` (core) | 0.8.x | PHP 8.3+, Laravel 12.61.1+ or 13.12+, Prism 0.103 |
-| `agenticgraph/vector` | 0.2.x | PHP 8.3+, Laravel 12.61.1+ or 13.12+, Prism 0.102 or 0.103, PostgreSQL with pgvector (0.8+ for iterative scan). Core 0.2.x, 0.3.x, 0.4.x, 0.5.x, 0.6.x, 0.7.x or 0.8.x is optional (tracing) |
-| `@agenticgraph/stream-client`, `@agenticgraph/stream-react`, `@agenticgraph/stream-vue` | 0.2.x | Core 0.3.x, 0.4.x, 0.5.x, 0.6.x, 0.7.x or 0.8.x on the server (stream wire contract v1.1; `BroadcastTransport` needs core 0.3.0 or later; `SSETransport` also works with core 0.2.x; the `skipped` reason of core 0.4.0 is in the types from client 0.2.1), Node.js 18+, React 18+ or Vue 3.4+ for the adapters |
+| `agenticgraph/agenticgraph` (core) | 0.9.x | PHP 8.3+, Laravel 12.61.1+ or 13.12+, Prism 0.103 |
+| `agenticgraph/vector` | 0.3.x | PHP 8.3+, Laravel 12.61.1+ or 13.12+, Prism 0.102 or 0.103, PostgreSQL with pgvector (0.8+ for iterative scan). Made for core 0.9.x, which is optional (tracing, and the time limit of retries). With core 0.8.x or older, use vector 0.2.x |
+| `@agenticgraph/stream-client`, `@agenticgraph/stream-react`, `@agenticgraph/stream-vue` | 0.2.x | Core 0.3.x, 0.4.x, 0.5.x, 0.6.x, 0.7.x, 0.8.x or 0.9.x on the server (stream wire contract v1.1; `BroadcastTransport` needs core 0.3.0 or later; `SSETransport` also works with core 0.2.x; the `skipped` reason of core 0.4.0 is in the types from client 0.2.1), Node.js 18+, React 18+ or Vue 3.4+ for the adapters |
+
+**Vector 0.3.0 with core 0.8 or older:** Composer refuses it. Its retries would multiply with the node retries of that core (one request up to 16 times, a search up to 36 requests), and they would not know when the job must end. Stay on `agenticgraph/vector:^0.2.3` there.
 
 ## Installation
 
 ```bash
-composer require agenticgraph/vector
+composer require agenticgraph/vector:^0.3
 ```
+
+With core 0.8 or older, install `agenticgraph/vector:^0.2.3`.
 
 With the pgvector driver, define a pgvector connection in `config/database.php`, then set:
 
@@ -123,7 +127,7 @@ VECTOR_QDRANT_URL=http://127.0.0.1:6333
 VECTOR_QDRANT_API_KEY=
 ```
 
-Other keys of `stores.qdrant`: `VECTOR_QDRANT_TIMEOUT` (10 s), `VECTOR_QDRANT_CONNECT_TIMEOUT` (3 s), `VECTOR_QDRANT_BATCH_SIZE` (100), `VECTOR_QDRANT_COLLECTION_PREFIX` (empty). The driver uses the REST API through the Laravel HTTP client, with no SDK and no automatic retry.
+Other keys of `stores.qdrant`: `VECTOR_QDRANT_TIMEOUT` (10 s), `VECTOR_QDRANT_CONNECT_TIMEOUT` (3 s), `VECTOR_QDRANT_RETRIES` (3, reads only), `VECTOR_QDRANT_BATCH_SIZE` (100), `VECTOR_QDRANT_COLLECTION_PREFIX` (empty). The driver uses the REST API through the Laravel HTTP client, with no SDK. A failed read is sent again, a failed write is not: see [Retries](#retries).
 
 Capabilities: `ListIds`, `UpdateMetadata`, `DeleteByFilter`, `FilterNot`, `FilterContains`, `FilterRange`, `Aliases`, `QueuedIngest`. Declare every field you filter on:
 
@@ -140,6 +144,14 @@ Limits:
 - `insert()` checks the ids, then writes in Qdrant's `insert_only` mode. If another writer adds the same id between the check and the write, the existing point is kept and the duplicate is not reported.
 - `updateMetadata()` is one batch request, not atomic.
 - `collection_prefix` (`VECTOR_QDRANT_COLLECTION_PREFIX`, empty by default) is prepended to every collection and alias name the store creates or reads; `listCollections()` and `listAliases()` return only the names with the prefix, without it. Two Qdrant stores with the same URL and the same prefix share their collections.
+
+## Retries
+
+An embedding request and a Qdrant read are sent again after a 408, a 429, a 5xx, a timeout or a connection error: up to 3 times, with waits of 0.5 to 1, 1 to 2 and 2 to 4 seconds. A write is never sent again, because one that timed out may have been applied.
+
+- `VECTOR_QDRANT_RETRIES` and `VECTOR_EMBEDDINGS_RETRIES` set the number, and `0` turns the retries off. Do this when a job, a graph node or your own code already retries the whole search: the two multiply.
+- With core 0.9 no retry starts that cannot end before the queue worker stops the job, also for a reranker. Without it, plan for up to 127 seconds for an embedding request and 47 seconds for a Qdrant read, or lower `VECTOR_EMBEDDINGS_TIMEOUT` and `VECTOR_QDRANT_TIMEOUT`.
+- In a batch job of a queued ingest these retries are off. The job retries the batch.
 
 ## Optional AgenticGraph integration
 

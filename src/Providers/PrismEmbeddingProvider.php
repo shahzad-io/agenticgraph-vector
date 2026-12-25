@@ -8,6 +8,7 @@ use AgenticGraph\Vector\Contracts\EmbeddingProviderContract;
 use AgenticGraph\Vector\Events\VectorEmbeddingCompleted;
 use AgenticGraph\Vector\Exceptions\VectorEmbeddingException;
 use AgenticGraph\Vector\Support\HttpRetry;
+use Illuminate\Http\Client\PendingRequest;
 use Prism\Prism\Embeddings\Response as EmbeddingResponse;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\ValueObjects\Embedding;
@@ -23,8 +24,8 @@ final class PrismEmbeddingProvider implements EmbeddingProviderContract
     private ?int $resolvedDimensions = null;
 
     /**
-     * Run $callback with every Prism provider's retries off (one try per request). A queued ingest job does this:
-     * its own tries and backoff are the retry layer, so one batch never outlasts the request timeout.
+     * Run $callback with the retries of every Prism provider and Qdrant store off (one try per request). A queued
+     * ingest job does this: its own tries and backoff are the retry layer, so one batch never outlasts the request timeout.
      *
      * @template TReturn
      *
@@ -41,6 +42,12 @@ final class PrismEmbeddingProvider implements EmbeddingProviderContract
         } finally {
             self::$retriesOff = $previous;
         }
+    }
+
+    /** @internal */
+    public static function retriesOff(): bool
+    {
+        return self::$retriesOff;
     }
 
     /**
@@ -102,9 +109,10 @@ final class PrismEmbeddingProvider implements EmbeddingProviderContract
     {
         [$provider, $model] = $this->parseProviderAndModel();
         $timeout = max(1, (int) ($this->config['timeout'] ?? 30));
-        $retries = self::$retriesOff ? 0 : max(0, (int) ($this->config['retries'] ?? 2));
-        $sleepMs = max(0, (int) ($this->config['retry_sleep_ms'] ?? 500));
-        $retryAfterMaxMs = max(0, (int) ($this->config['retry_after_max_ms'] ?? 2000));
+        $retries = self::$retriesOff ? 0 : max(0, (int) ($this->config['retries'] ?? 3));
+        $sleepMs = max(0, (int) ($this->config['retry_sleep_ms'] ?? 1000));
+        $retryAfterMaxMs = max(0, (int) ($this->config['retry_after_max_ms'] ?? 10_000));
+        $longestWaitMs = $sleepMs * 2 ** max(0, $retries - 1);
         $lastHttpError = null;
         $started = hrtime(true);
 
@@ -116,10 +124,10 @@ final class PrismEmbeddingProvider implements EmbeddingProviderContract
                 ->withClientRetry(
                     $retries + 1,
                     static fn (int $attempt, Throwable $exception): int => HttpRetry::delayMs($attempt, $sleepMs, $exception),
-                    static function (Throwable $exception) use (&$lastHttpError, $retryAfterMaxMs): bool {
+                    static function (Throwable $exception, PendingRequest $http) use (&$lastHttpError, $retryAfterMaxMs, $longestWaitMs): bool {
                         $lastHttpError = $exception;
 
-                        return HttpRetry::shouldRetry($exception, $retryAfterMaxMs);
+                        return HttpRetry::allows($exception, $http, $retryAfterMaxMs, $longestWaitMs);
                     },
                 );
 

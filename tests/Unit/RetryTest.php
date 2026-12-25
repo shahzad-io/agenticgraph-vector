@@ -7,6 +7,7 @@ use AgenticGraph\Vector\Facades\Vector;
 use AgenticGraph\Vector\Providers\PrismEmbeddingProvider;
 use AgenticGraph\Vector\Support\HttpRetry;
 use AgenticGraph\Vector\ValueObjects\SearchHit;
+use Carbon\CarbonInterval;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
@@ -16,6 +17,7 @@ use Illuminate\Support\Sleep;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\Testing\EmbeddingsResponseFake;
 use Prism\Prism\ValueObjects\Embedding;
+use Shahzad\AgenticGraph\Llm\RequestRetry;
 
 /*
  * Retries and timeouts of embedding and rerank requests. The embedding tests go through Prism's
@@ -27,6 +29,10 @@ beforeEach(function () {
     config()->set('prism.providers.openai.url', 'https://api.openai.com/v1');
     Sleep::fake();
     Event::fake([VectorEmbeddingCompleted::class, VectorRerankFailed::class]);
+});
+
+afterEach(function () {
+    RequestRetry::$secondsLeft = null;
 });
 
 function retryEmbeddingOk(): array
@@ -59,6 +65,7 @@ it('retries a retryable embedding error and fires one VectorEmbeddingCompleted',
     Event::assertDispatchedTimes(VectorEmbeddingCompleted::class, 1);
     Sleep::assertSleptTimes(1);
 })->with([
+    '408' => [fn () => Http::response(['error' => ['message' => 'request timeout']], 408)],
     '429' => [fn () => Http::response(['error' => ['message' => 'rate limited']], 429)],
     '503' => [fn () => Http::response(['error' => ['message' => 'unavailable']], 503)],
     '529' => [fn () => Http::response(['error' => ['message' => 'overloaded']], 529)],
@@ -109,7 +116,7 @@ it('honors a Retry-After up to retry_after_max_ms on an inline embedding call', 
 it('fails a 429 whose Retry-After is above retry_after_max_ms as retryable instead of sleeping', function () {
     Http::fake(['api.openai.com/*' => Http::response(['error' => ['message' => 'slow down']], 429, ['Retry-After' => '2.5'])]);
 
-    $exception = retryEmbeddingFailure(fn () => retryProvider(['retries' => 2, 'retry_sleep_ms' => 500])->embed('hello'));
+    $exception = retryEmbeddingFailure(fn () => retryProvider(['retries' => 2, 'retry_sleep_ms' => 500, 'retry_after_max_ms' => 2000])->embed('hello'));
 
     expect([$exception->retryable, $exception->status])->toBe([true, 429]);
     Http::assertSentCount(1);
@@ -127,6 +134,73 @@ it('honors a reranker Retry-After that fits its budget, and fails open on one th
 })->with([
     '2 s inside a 3 s budget' => ['2', false],
     '5 s past a 3 s budget' => ['5', true],
+]);
+
+it('waits out a short outage by default: three retries after 0.5 to 1, 1 to 2 and 2 to 4 seconds', function () {
+    Http::fake(['api.openai.com/*' => Http::response(['error' => ['message' => 'down']], 503)]);
+
+    retryEmbeddingFailure(fn () => retryProvider()->embed('hello'));
+
+    Http::assertSentCount(4);
+    expect(retrySleeps())->toHaveCount(3)
+        ->and(retrySleeps()[0])->toBeBetween(500, 1000)
+        ->and(retrySleeps()[1])->toBeBetween(1000, 2000)
+        ->and(retrySleeps()[2])->toBeBetween(2000, 4000);
+});
+
+it('honors a Retry-After of 10 s by default and fails at once on a longer one', function (string $retryAfter, int $sent) {
+    Http::fake(['api.openai.com/*' => Http::response(['error' => ['message' => 'slow down']], 429, ['Retry-After' => $retryAfter])]);
+
+    expect(retryEmbeddingFailure(fn () => retryProvider()->embed('hello'))->retryable)->toBeTrue();
+    Http::assertSentCount($sent);
+})->with([['10', 4], ['11', 1]]);
+
+it('starts no embedding retry that cannot end in the time core gives, and cuts its timeout to that time', function (?int $secondsLeft, array $timeouts) {
+    RequestRetry::$secondsLeft = $secondsLeft;
+    $sent = [];
+    Http::fake(function (Request $request, array $options) use (&$sent) {
+        $sent[] = $options['timeout'];
+
+        return Http::response(['error' => ['message' => 'down']], 503);
+    });
+
+    retryEmbeddingFailure(fn () => retryProvider(['retries' => 1])->embed('hello'));
+
+    // 2 s stay reserved and the wait is at most 1 s: 23 s leave 20 s for the retry, 12 s leave no useful time.
+    expect($sent)->toEqual($timeouts);
+})->with([
+    'no known limit' => [null, [30, 30]],
+    'much time' => [300, [30, 30]],
+    'less than the timeout' => [23, [30, 20]],
+    'no useful time' => [12, [30]],
+]);
+
+it('starts no rerank retry that cannot end in the time core gives, and cuts its timeout to that time', function (string $reranker, array $config, ?int $secondsLeft, int $budget, array $timeouts) {
+    RequestRetry::$secondsLeft = $secondsLeft;
+    $sent = [];
+    Http::fake(function (Request $request, array $options) use (&$sent) {
+        $sent[] = $options['timeout'];
+
+        return Http::response(['message' => 'busy', 'error' => ['message' => 'busy']], 503);
+    });
+    config()->set("vector.rerank.providers.{$reranker}", ['model' => 'm', 'api_key' => 'k', 'timeout' => $budget, 'retries' => 1, 'retry_sleep_ms' => 10, ...$config]);
+
+    expect(Vector::reranker($reranker)->rerank('q', retryHits(2), 2)->failedOpen)->toBeTrue()
+        ->and($sent)->toHaveCount(count($timeouts));
+    foreach ($timeouts as $i => $timeout) {
+        expect($sent[$i])->toEqualWithDelta($timeout, 0.2); // the real time of the test and the wait of 10 ms
+    }
+})->with([
+    'cohere' => ['cohere', ['driver' => 'cohere']],
+    'voyage' => ['voyage', ['driver' => 'voyage']],
+    'llm' => ['llm', ['driver' => 'prism', 'provider' => 'openai']],
+])->with([
+    'no known limit' => [null, 5, [5, 5]],
+    'much time' => [300, 5, [5, 5]],
+    // 2 s stay reserved and the wait counts as 1 s: 3 s, or 7 s, are less than the rest of the budget.
+    'a job of 3 s' => [3, 5, [5]],
+    'no time for the rest of the budget' => [7, 5, [5]],
+    'less than a long budget' => [23, 30, [30, 20]],
 ]);
 
 it('marks a connection error retryable without a status', function () {
@@ -149,7 +223,7 @@ it('sends the timeout and retry count through Prism client options, with explici
 
     $fake->assertRequest(function (array $requests): void {
         expect($requests[0]->clientOptions())->toBe(['timeout' => 30, 'connect_timeout' => 30])
-            ->and($requests[0]->clientRetry()[0])->toBe(3)
+            ->and($requests[0]->clientRetry()[0])->toBe(4)
             ->and($requests[1]->clientOptions())->toBe(['timeout' => 12, 'connect_timeout' => 12])
             ->and($requests[1]->clientRetry()[0])->toBe(5);
     });
@@ -233,4 +307,12 @@ it('retries the Prism reranker on a 429 that Prism maps without the HTTP excepti
 function retryHits(int $count): array
 {
     return array_map(fn (int $i): SearchHit => new SearchHit("h{$i}", 1 - $i / 10, "passage {$i}"), range(0, $count - 1));
+}
+
+/**
+ * @return list<int> the milliseconds of each faked sleep
+ */
+function retrySleeps(): array
+{
+    return array_map(fn (CarbonInterval $wait): int => (int) round($wait->totalMilliseconds), (new ReflectionProperty(Sleep::class, 'sequence'))->getValue());
 }

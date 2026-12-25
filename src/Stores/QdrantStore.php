@@ -19,6 +19,8 @@ use AgenticGraph\Vector\Exceptions\VectorDuplicateDocumentException;
 use AgenticGraph\Vector\Exceptions\VectorException;
 use AgenticGraph\Vector\Exceptions\VectorQueryException;
 use AgenticGraph\Vector\Exceptions\VectorUnsupportedOperationException;
+use AgenticGraph\Vector\Providers\PrismEmbeddingProvider;
+use AgenticGraph\Vector\Support\HttpRetry;
 use AgenticGraph\Vector\Support\MetadataValidator;
 use AgenticGraph\Vector\Tracing\TraceSpan;
 use AgenticGraph\Vector\ValueObjects\CollectionDefinition;
@@ -33,11 +35,12 @@ use AgenticGraph\Vector\ValueObjects\SearchResult;
 use AgenticGraph\Vector\ValueObjects\StoreCapabilities;
 use AgenticGraph\Vector\ValueObjects\UpdateMetadataResult;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
 /**
- * Qdrant v1.20+ over its REST API (Laravel HTTP client, no retry).
+ * Qdrant v1.20+ over its REST API (Laravel HTTP client). Reads retry on a temporary error (HttpRetry), writes never.
  *
  * A point holds the payload `id` (the document id), `content` and `metadata`; its point id is a UUID v5 of the
  * document id. The collection's own metadata key `agenticgraph` is the registry: dimensions, metric, embedding
@@ -62,6 +65,11 @@ final class QdrantStore implements AliasStoreContract, VectorStoreContract
 
     /** Qdrant names hold up to 255 bytes: the prefix leaves room for a long collection name. */
     public const MAX_COLLECTION_PREFIX = 64;
+
+    /** The longest wait before the first read retry; it doubles for each retry. */
+    private const RETRY_SLEEP_MS = 1000;
+
+    private const RETRY_AFTER_MAX_MS = 10_000;
 
     private const DISTANCES = ['cosine' => 'Cosine', 'inner_product' => 'Dot', 'l2' => 'Euclid'];
 
@@ -723,6 +731,14 @@ final class QdrantStore implements AliasStoreContract, VectorStoreContract
     }
 
     /**
+     * Only a read is sent again: a write that timed out may have been applied. A health check reports the first answer.
+     */
+    private static function isRead(string $method, string $path): bool
+    {
+        return $method === 'GET' ? $path !== 'readyz' : $method === 'POST' && preg_match('#/points(/query|/scroll|/count)?$#', $path) === 1;
+    }
+
+    /**
      * One REST call; returns the `result` of the answer. JSON keeps 3.0 a float (D2).
      *
      * @param  array<string, mixed>|null  $body
@@ -746,6 +762,17 @@ final class QdrantStore implements AliasStoreContract, VectorStoreContract
 
         if ($body !== null) {
             $request = $request->withBody(json_encode($body, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), 'application/json');
+        }
+
+        $retries = PrismEmbeddingProvider::retriesOff() || ! self::isRead($method, $path) ? 0 : max(0, (int) ($this->config['retries'] ?? 3));
+
+        if ($retries > 0) {
+            $request = $request->retry(
+                $retries + 1,
+                static fn (int $attempt, Throwable $exception): int => HttpRetry::delayMs($attempt, self::RETRY_SLEEP_MS, $exception),
+                static fn (Throwable $exception, PendingRequest $http): bool => HttpRetry::allows($exception, $http, self::RETRY_AFTER_MAX_MS, self::RETRY_SLEEP_MS * 2 ** ($retries - 1)),
+                throw: false,
+            );
         }
 
         try {
