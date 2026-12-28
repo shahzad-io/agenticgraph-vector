@@ -20,7 +20,7 @@ concurrency:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     services:
       postgres:
@@ -115,10 +115,28 @@ jobs:
           echo "::add-matcher::${{ runner.tool_cache }}/php.json"
           echo "::add-matcher::${{ runner.tool_cache }}/phpunit.json"
 
+      - name: Find the Composer download cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the Composer downloads between runs
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-php${{ matrix.php }}-laravel${{ matrix.laravel }}-prism${{ matrix.prism }}-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ matrix.php }}-laravel${{ matrix.laravel }}-prism${{ matrix.prism }}-
+            composer-${{ runner.os }}-
+
       - name: Install dependencies
         run: |
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-update
-          composer update --${{ matrix.stability }} --prefer-dist --no-interaction --with "prism-php/prism:${{ matrix.prism }}"
+          # GitHub can refuse a download (HTTP 429). Composer keeps the finished ones, so each try needs fewer.
+          for try in 1 2 3; do
+            composer update --${{ matrix.stability }} --prefer-dist --no-interaction --with "prism-php/prism:${{ matrix.prism }}" && exit 0
+            [ "$try" = 3 ] || { echo "::warning::composer update failed (try $try of 3), again in 60 s"; sleep 60; }
+          done
+          exit 1
 
       - name: Check the Prism line
         env:
