@@ -5,7 +5,7 @@ description: "Use AgenticGraph vector search: named stores and configuration, th
 
 # AgenticGraph Vector
 
-docs-sha: 1f5ba25
+docs-sha: b3dc972
 
 Condensed from the AgenticGraph docs (`/docs/vector-...` paths below) at that commit. When a detail here and the package source disagree, the source wins.
 
@@ -34,7 +34,7 @@ Docs: `/docs/vector-overview`, `/docs/vector-guide-choosing-a-store`, `/docs/vec
 ## Install and configure
 
 ```bash
-composer require agenticgraph/vector:^0.3   # made for core 0.9 and 0.10; with core 0.8 or older use ^0.2.3
+composer require agenticgraph/vector:^0.3   # made for core 0.9 to 0.11; with core 0.8 or older use ^0.2.3
 php artisan vendor:publish --tag=vector-config
 ```
 
