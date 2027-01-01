@@ -5,7 +5,7 @@ description: "Use AgenticGraph vector search: named stores and configuration, th
 
 # AgenticGraph Vector
 
-docs-sha: b3dc972
+docs-sha: 90c2986
 
 Condensed from the AgenticGraph docs (`/docs/vector-...` paths below) at that commit. When a detail here and the package source disagree, the source wins.
 
@@ -458,6 +458,8 @@ All extend `VectorException` (`AgenticGraph\Vector\Exceptions`).
 | `VectorCollectionNotFoundException` | Collection not created |
 | `VectorConnectionException` | Database error (connection or query) in a store; the message names the store. Other errors pass through unchanged |
 | `VectorNotImplementedException` | Driver method not implemented |
+
+A message can hold SQL values and document text. Do not show it to a user. In a tool for a model, catch `Throwable`, `report()` it and return a short text of your own: with core 0.10 or older, or Prism without core, the model otherwise gets the full message. Core 0.11 stops it. From 0.3.1 messages have no user, password, query values or key of a service.
 
 Docs: `/docs/vector-reference-exceptions`
 

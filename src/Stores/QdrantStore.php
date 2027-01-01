@@ -22,6 +22,7 @@ use AgenticGraph\Vector\Exceptions\VectorUnsupportedOperationException;
 use AgenticGraph\Vector\Providers\PrismEmbeddingProvider;
 use AgenticGraph\Vector\Support\HttpRetry;
 use AgenticGraph\Vector\Support\MetadataValidator;
+use AgenticGraph\Vector\Support\Redactor;
 use AgenticGraph\Vector\Tracing\TraceSpan;
 use AgenticGraph\Vector\ValueObjects\CollectionDefinition;
 use AgenticGraph\Vector\ValueObjects\Document;
@@ -777,15 +778,19 @@ final class QdrantStore implements AliasStoreContract, VectorStoreContract
 
         try {
             $response = $request->send($method, $path);
-        } catch (ConnectionException $exception) {
-            throw new VectorConnectionException("Store [{$this->name}] could not reach Qdrant at {$url}: {$exception->getMessage()}", previous: $exception);
+        } catch (Throwable $exception) {
+            Redactor::exception($exception, $this->config);
+
+            throw $exception instanceof ConnectionException
+                ? new VectorConnectionException("Store [{$this->name}] could not reach Qdrant at ".Redactor::text($url, $this->config).": {$exception->getMessage()}", previous: $exception)
+                : $exception;
         }
 
         if ($response->successful()) {
             return $response->json('result');
         }
 
-        $message = "Store [{$this->name}]: ".(string) ($response->json('status.error') ?? $response->body());
+        $message = "Store [{$this->name}]: ".Redactor::text((string) ($response->json('status.error') ?? $response->body()), $this->config);
 
         throw match (true) {
             $response->status() === 404 && preg_match('#^collections/([^/?]+)#', $path, $match) === 1 => new VectorCollectionNotFoundException('Collection ['.($this->unprefixed(rawurldecode($match[1])) ?? rawurldecode($match[1])).'] was not found.'),

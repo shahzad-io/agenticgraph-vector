@@ -2,6 +2,23 @@
 
 All notable changes to `agenticgraph/vector` will be documented in this file.
 
+## 0.3.1 - 2027-01-01
+
+Less text in traces and error messages. No new setting, and no change for a call that works.
+
+### Fixed
+
+- **A failed `vector:migrate` no longer sends its full error to the trace.** The root span had the message with SQL values and document text, also with `AGENTICGRAPH_CAPTURE_ERRORS=class`. It now follows `tracing.capture.errors` of the core, as the other spans do. All versions from 0.1.0 had this fault. Traces that were already sent keep the text.
+- **No user, password, token or key in an error message.** Qdrant, embedding and reranker errors had the configured URL as it is, and a service can repeat the key that it got. These values are now `***`, also in the previous exceptions. The host and the path stay.
+- **`vector:migrate` writes a failure of the database or of a service to the log**, one time and with the full message. It was only on the console, so a scheduled run could lose it. A refusal, for example an unknown collection, is still only on the console.
+
+### Before you update
+
+- **With core 0.9 or 0.10, set `AGENTICGRAPH_CAPTURE_ERRORS=class` or update to core 0.11.** The default `message` of those cores sends the full message of every exception in their own spans, SQL values and document text included. Vector cannot change that.
+- **An error tracker that is connected to Laravel's `report()` now also gets the errors of `vector:migrate`.**
+- A log, `failed_jobs` and the stored errors of a queued ingest (`vector_ingest_runs`) can hold document text, as before.
+- With a core older than 0.11, or with Prism alone, catch the errors of Vector in a tool, or the model gets the full message: [Errors in a tool](https://agenticgraph.dev/docs/vector-reference-exceptions#errors-in-a-tool).
+
 ## 0.3.0 - 2026-12-25
 
 A short outage of Qdrant or of the embedding provider no longer fails a search. The default behavior changes, so `^0.2` does not install this version.

@@ -7,6 +7,7 @@ namespace AgenticGraph\Vector\Rerankers;
 use AgenticGraph\Vector\Contracts\RerankerContract;
 use AgenticGraph\Vector\Exceptions\VectorRerankException;
 use AgenticGraph\Vector\Support\HttpRetry;
+use AgenticGraph\Vector\Support\Redactor;
 use AgenticGraph\Vector\Support\RerankOrder;
 use AgenticGraph\Vector\ValueObjects\RerankResult;
 use AgenticGraph\Vector\ValueObjects\SearchHit;
@@ -88,8 +89,11 @@ final class PrismReranker implements RerankerContract
             );
         } catch (Throwable $exception) {
             $url = HttpRetry::status(HttpRetry::cause($exception, null)) !== null ? ($providerConfig['url'] ?? '') : '';
+            // Prism fills a missing url or key from its own config.
+            $configs = [$providerConfig, (array) config("prism.providers.{$provider}")];
+            Redactor::exception($exception, ...$configs);
 
-            throw new VectorRerankException("Reranker [{$this->name}] failed: {$exception->getMessage()}".($url !== '' ? " (configured url: {$url})" : ''), previous: $exception);
+            throw new VectorRerankException("Reranker [{$this->name}] failed: {$exception->getMessage()}".($url !== '' ? ' (configured url: '.Redactor::text($url, ...$configs).')' : ''), previous: $exception);
         }
 
         $rankings = $response->structured['rankings'] ?? null;
