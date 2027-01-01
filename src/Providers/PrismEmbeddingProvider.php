@@ -8,6 +8,7 @@ use AgenticGraph\Vector\Contracts\EmbeddingProviderContract;
 use AgenticGraph\Vector\Events\VectorEmbeddingCompleted;
 use AgenticGraph\Vector\Exceptions\VectorEmbeddingException;
 use AgenticGraph\Vector\Support\HttpRetry;
+use AgenticGraph\Vector\Support\Redactor;
 use Illuminate\Http\Client\PendingRequest;
 use Prism\Prism\Embeddings\Response as EmbeddingResponse;
 use Prism\Prism\Facades\Prism;
@@ -141,9 +142,12 @@ final class PrismEmbeddingProvider implements EmbeddingProviderContract
         } catch (Throwable $exception) {
             $cause = HttpRetry::cause($exception, $lastHttpError);
             $url = HttpRetry::status($cause) !== null ? (string) ($this->providerConfig()['url'] ?? '') : '';
+            // Prism fills a missing url or key from its own config.
+            $configs = [$this->providerConfig(), (array) config("prism.providers.{$provider}")];
+            Redactor::exception($exception, ...$configs);
 
             throw new VectorEmbeddingException(
-                'Embedding generation failed: '.$exception->getMessage().($url !== '' ? " (configured url: {$url})" : ''),
+                'Embedding generation failed: '.$exception->getMessage().($url !== '' ? ' (configured url: '.Redactor::text($url, ...$configs).')' : ''),
                 previous: $exception,
                 retryable: HttpRetry::retryable($cause),
                 status: HttpRetry::status($cause),

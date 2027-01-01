@@ -33,6 +33,9 @@ final class TraceSpan
 
     private const EXPORTER_CLASS = 'Shahzad\AgenticGraph\Tracing\Contracts\TracerExporter';
 
+    /** Core 0.11 and later: its exception() applies `tracing.capture.errors` and keeps the message of a system error out. */
+    private const CAPTURE_DEPTH_CLASS = 'Shahzad\AgenticGraph\Tracing\CaptureDepth';
+
     private const EXECUTION_CLOCK_CLASS = 'Shahzad\AgenticGraph\Tracing\ExecutionClock';
 
     private const HTTP_INSTRUMENTATION_CLASS = 'Shahzad\AgenticGraph\Tracing\Instrumentation\HttpClientInstrumentation';
@@ -379,11 +382,24 @@ final class TraceSpan
                 'started_at' => $startedAt->format('Y-m-d\TH:i:s.uP'),
                 'ended_at' => $endedAt->format('Y-m-d\TH:i:s.uP'),
                 'duration_ms' => $durationMs,
-            ] + ($failure === null ? [] : ['error' => ['type' => $failure::class, 'message' => $failure->getMessage()]]));
+            ] + ($failure === null ? [] : ['error' => self::traceError($failure)]));
             $failure === null
                 ? $exporter->completeTrace($traceId, [], $durationMs, null, $endedAt)
                 : $exporter->failTrace($traceId, $failure, $durationMs, null, $endedAt);
         }
+    }
+
+    /**
+     * The error block of a span, by core's own rule and setting. An older core has no rule for a system error, whose
+     * message can hold SQL values and document text, so there the class only.
+     *
+     * @return array{type: string, message?: string}
+     */
+    private static function traceError(Throwable $exception): array
+    {
+        return class_exists(self::CAPTURE_DEPTH_CLASS) && in_array('exception', get_class_methods(self::CAPTURE_DEPTH_CLASS), true)
+            ? (self::CAPTURE_DEPTH_CLASS)::exception($exception)
+            : ['type' => $exception::class];
     }
 
     /**

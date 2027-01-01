@@ -97,6 +97,12 @@ final class MigrateCommand extends Command
                 $this->printing = false;
             }
         } catch (VectorException|InvalidArgumentException $exception) {
+            // The trace has no message of a system error and the console output can be lost, so the log keeps it. A
+            // refusal of this package has no previous exception. Any other exception goes to Laravel, which reports it.
+            if ($exception->getPrevious() !== null) {
+                report($exception);
+            }
+
             $this->error($exception->getMessage());
 
             return self::FAILURE;

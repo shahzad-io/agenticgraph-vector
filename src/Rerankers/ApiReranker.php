@@ -7,6 +7,7 @@ namespace AgenticGraph\Vector\Rerankers;
 use AgenticGraph\Vector\Contracts\RerankerContract;
 use AgenticGraph\Vector\Exceptions\VectorRerankException;
 use AgenticGraph\Vector\Support\HttpRetry;
+use AgenticGraph\Vector\Support\Redactor;
 use AgenticGraph\Vector\Support\RerankOrder;
 use AgenticGraph\Vector\ValueObjects\RerankResult;
 use AgenticGraph\Vector\ValueObjects\SearchHit;
@@ -65,6 +66,8 @@ final class ApiReranker implements RerankerContract
                     ->json(),
             );
         } catch (Throwable $exception) {
+            Redactor::exception($exception, $this->config);
+
             throw new VectorRerankException("Reranker [{$this->name}] failed: {$exception->getMessage()}", previous: $exception);
         }
 
